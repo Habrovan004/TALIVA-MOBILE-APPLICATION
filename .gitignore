@@ -1,0 +1,78 @@
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.keystore
+
+# Python / Django
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.dmypy.json
+coverage/
+.coverage
+htmlcov/
+*.log
+*.sqlite3
+media/
+staticfiles/
+.venv/
+venv/
+ENV/
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+build/
+flutter_*.png
+flutter_export_environment.sh
+**/Generated.xcconfig
+**/flutter_generated_plugin_registrant.cc
+**/flutter_generated_plugin_registrant.h
+**/ephemeral/
+
+# Android
+**/android/.gradle/
+**/android/local.properties
+**/android/key.properties
+**/android/app/debug
+**/android/app/profile
+**/android/app/release
+
+# iOS
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/ServiceDefinitions.json
+
+# IDE and editors
+.vscode/
+.idea/
+*.iml
+*.suo
+*.user
+*.swp
+*~
+
+# Dependency and build outputs
+node_modules/
+dist/
+out/
+coverage/
+
+# Local tooling
+*.tmp
+*.bak
