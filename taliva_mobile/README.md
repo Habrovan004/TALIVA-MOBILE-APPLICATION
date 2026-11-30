@@ -24,7 +24,9 @@ Use an HTTPS URL for non-emulator or production deployments.
 ## Backend integration status
 
 - Sign-in calls `POST auth/mobile/token/`; refresh calls `POST auth/mobile/token/refresh/`; logout calls `POST auth/mobile/token/logout/`.
-- Registration calls `POST auth/register/`, whose current contract accepts email and password only and requires email activation. The screen validates name and phone but explicitly tells the user those values are not submitted or saved by the current API.
+- Registration calls `POST auth/register/`; the API accepts email and password, creates an inactive CUSTOMER account, and requires email activation. The app shows activation-pending instructions and supports resend. The screen states that name and phone are not submitted or saved by the current API.
+- Activation links use the `taliva:///activate?token=...` Android deep link and are confirmed with `POST auth/activate/`. Resend uses `POST auth/activate/resend/`.
+- The backend's default console email backend writes email messages to the backend terminal instead of delivering them. Configure SMTP environment variables for inbox delivery.
 - Password reset calls `POST auth/password-reset/`.
 - Listing data is not connected to the home screen yet. Destination and experience cards are local sample inspiration, not verified listings and not bookable tours.
 - Access and refresh tokens are stored with Flutter Secure Storage. API errors are handled centrally by the Dio client.

@@ -3,19 +3,24 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core import signing
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
-from django.utils.encoding import force_bytes, force_str
-from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenRefreshView
 
-from .models import RoleChangeAuditLog, UserProfile
+from .activation_email import send_activation_email
+from .activation_service import ActivationIssue, activate_account
+from .models import AccountStatusAuditLog, RoleChangeAuditLog, UserProfile
 from .permissions import IsAdminRole
 from .serializers import (
     AccountReactivationSerializer,
@@ -26,11 +31,22 @@ from .serializers import (
     MobileTokenObtainSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
+    PrivilegedAdminPromotionSerializer,
     RegistrationSerializer,
     RoleChangeSerializer,
+    SafeTokenRefreshSerializer,
 )
-from .throttling import LoginAttemptThrottle
+from .services import send_password_reset_email, set_account_active
+from .throttling import (
+    ActivationResendEmailThrottle,
+    ActivationResendThrottle,
+    LoginAttemptThrottle,
+)
 from .tokens import check_activation_token, make_activation_token
+
+
+class SafeTokenRefreshView(TokenRefreshView):
+    serializer_class = SafeTokenRefreshSerializer
 
 
 def user_payload(user):
@@ -66,21 +82,30 @@ def register(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    token = make_activation_token(user)
-    activation_url = f"{settings.ACCOUNT_ACTIVATION_BASE_URL.rstrip('/')}/{token}/"
-    send_mail(
-        subject="Activate your TALIVA account",
-        message=f"Use this link to activate your account: {activation_url}",
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
-        fail_silently=True,
-    )
+    try:
+        email_sent = send_activation_email(user)
+    except Exception:
+        # Keep provider details and activation-token material out of API errors
+        # and application logs. The inactive account can retry via resend.
+        email_sent = False
+
+    if email_sent and settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+        code = "activation_email_console"
+        message = (
+            "Account created. This development email backend writes to the server terminal "
+            "instead of delivering to an inbox."
+        )
+    elif email_sent:
+        code = "activation_required"
+        message = "Account created. Check your email to activate the account."
+    else:
+        code = "activation_delivery_failed"
+        message = (
+            "Account created, but activation email delivery failed. You can retry from the app."
+        )
 
     return Response(
-        {
-            "code": "activation_required",
-            "message": "Account created. Check email to activate the account.",
-        },
+        {"code": code, "message": message},
         status=status.HTTP_201_CREATED,
     )
 
@@ -147,17 +172,7 @@ def password_reset_request(request):
     user = User.objects.filter(email__iexact=email, is_active=True).first()
 
     if user is not None:
-        uid = urlsafe_base64_encode(force_bytes(user.pk))
-        token = default_token_generator.make_token(user)
-        reset_base_url = settings.PASSWORD_RESET_BASE_URL.rstrip("/")
-        reset_url = f"{reset_base_url}/{uid}/{token}/"
-        send_mail(
-            subject="Reset your TALIVA password",
-            message=f"Use this link to reset your password: {reset_url}",
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            fail_silently=True,
-        )
+        send_password_reset_email(user)
 
     return Response(
         {
@@ -199,6 +214,7 @@ def password_reset_confirm(request):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([ActivationResendThrottle, ActivationResendEmailThrottle])
 def activation_resend(request):
     serializer = ActivationResendSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -207,20 +223,21 @@ def activation_resend(request):
     user = User.objects.filter(email__iexact=email, is_active=False).first()
 
     if user is not None:
-        token = make_activation_token(user)
-        activation_url = f"{settings.ACCOUNT_ACTIVATION_BASE_URL.rstrip('/')}/{token}/"
-        send_mail(
-            subject="Activate your TALIVA account",
-            message=f"Use this link to activate your account: {activation_url}",
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            fail_silently=True,
-        )
+        profile = UserProfile.objects.filter(user=user).first()
+        if profile is not None and not profile.email_verified:
+            try:
+                send_activation_email(user)
+            except Exception:
+                # The same response is returned for eligible and unknown emails.
+                pass
 
     return Response(
         {
-            "code": "activation_email_sent",
-            "message": "If an account with that email exists, a new activation link has been sent.",
+            "code": "activation_resend_processed",
+            "message": (
+                "If an account with this email is awaiting activation and email delivery is "
+                "available, activation instructions will be sent."
+            ),
         }
     )
 
@@ -232,38 +249,24 @@ def activation_confirm(request):
     serializer.is_valid(raise_exception=True)
 
     try:
-        payload = check_activation_token(
-            serializer.validated_data["token"],
-            settings.ACCOUNT_ACTIVATION_TIMEOUT,
-        )
-        if payload.get("action") != "activate":
-            raise signing.BadSignature("Invalid activation action")
-        user = User.objects.get(pk=payload["uid"], email__iexact=payload["email"])
-    except (KeyError, TypeError, ValueError, User.DoesNotExist, signing.BadSignature):
-        user = None
-
-    if user is None:
+        activate_account(serializer.validated_data["token"])
+    except ActivationIssue as issue:
+        if issue.code in {"activation_invalid", "activation_expired"}:
+            code = "invalid_or_expired_activation"
+            message = "The activation link is invalid or has expired."
+            response_status = status.HTTP_400_BAD_REQUEST
+        elif issue.code == "activation_already_used":
+            code = issue.code
+            message = "This activation link has already been used."
+            response_status = status.HTTP_409_CONFLICT
+        else:
+            code = issue.code
+            message = "The account cannot be activated."
+            response_status = status.HTTP_400_BAD_REQUEST
         return Response(
-            {
-                "code": "invalid_or_expired_activation",
-                "message": "The activation link is invalid or has expired.",
-            },
-            status=status.HTTP_400_BAD_REQUEST,
+            {"code": code, "message": message},
+            status=response_status,
         )
-
-    profile = getattr(user, "profile", None)
-    if profile is None:
-        return Response(
-            {"code": "activation_profile_missing", "message": "The account cannot be activated."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    with transaction.atomic():
-        user.is_active = True
-        user.save(update_fields=["is_active"])
-        profile.email_verified = True
-        profile.email_verified_at = timezone.now()
-        profile.save(update_fields=["email_verified", "email_verified_at"])
 
     return Response({"code": "account_activated", "message": "Account activated successfully."})
 
@@ -333,11 +336,19 @@ def reactivation_confirm(request):
         )
 
     with transaction.atomic():
+        was_active = user.is_active
         user.is_active = True
         user.save(update_fields=["is_active"])
         profile.email_verified = True
         profile.email_verified_at = timezone.now()
         profile.save(update_fields=["email_verified", "email_verified_at"])
+        AccountStatusAuditLog.objects.create(
+            user=user,
+            changed_by=request.user,
+            previous_active=was_active,
+            new_active=True,
+            reason="Account reactivated through the signed reactivation link.",
+        )
 
     return Response(
         {"code": "account_reactivated", "message": "Account re-activated successfully."}
@@ -347,14 +358,17 @@ def reactivation_confirm(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def deactivate_account(request):
-    profile = getattr(request.user, "profile", None)
-
-    with transaction.atomic():
-        if profile is not None:
-            profile.session_version += 1
-            profile.save(update_fields=["session_version"])
-        request.user.is_active = False
-        request.user.save(update_fields=["is_active"])
+    try:
+        set_account_active(
+            user_id=request.user.pk,
+            active=False,
+            actor=request.user,
+            reason="Account owner requested deactivation.",
+        )
+    except DjangoPermissionDenied as exc:
+        return Response({"code": "account_status_forbidden", "message": str(exc)}, status=403)
+    except DjangoValidationError as exc:
+        return Response({"code": "account_status_invalid", "message": exc.messages[0]}, status=400)
 
     logout(request)
     request.session.flush()
@@ -376,24 +390,17 @@ def reactivate_account(request):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    profile = getattr(target, "profile", None)
-    if profile is None:
-        return Response(
-            {"code": "account_profile_missing", "message": "Account profile is missing."},
-            status=status.HTTP_400_BAD_REQUEST,
+    try:
+        set_account_active(
+            user_id=target.pk,
+            active=True,
+            actor=request.user,
+            reason="Administrator reactivated the account.",
         )
-
-    if not profile.email_verified:
-        return Response(
-            {"code": "email_not_verified", "message": "Verify email before reactivation."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    with transaction.atomic():
-        profile.session_version += 1
-        profile.save(update_fields=["session_version"])
-        target.is_active = True
-        target.save(update_fields=["is_active"])
+    except DjangoValidationError as exc:
+        message = exc.messages[0]
+        code = "email_not_verified" if "email" in message.lower() else "account_status_invalid"
+        return Response({"code": code, "message": message}, status=status.HTTP_400_BAD_REQUEST)
 
     return Response({"code": "account_reactivated", "message": "Account reactivated successfully."})
 
@@ -420,6 +427,24 @@ def change_role(request):
         )
 
     new_role = serializer.validated_data["new_role"]
+    if new_role == UserProfile.Role.ADMIN:
+        return Response(
+            {
+                "code": "use_privileged_admin_promotion",
+                "message": "Admin role promotion uses the dedicated superuser process.",
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    if target.is_superuser:
+        return Response(
+            {"code": "superuser_management_restricted", "message": "Superuser accounts use the privileged account process."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    if profile.role == UserProfile.Role.ADMIN and not request.user.is_superuser:
+        return Response(
+            {"code": "admin_role_privileged", "message": "Only a Django superuser can assign or change an admin role."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     if new_role == UserProfile.Role.OPERATOR:
         return Response(
             {
@@ -470,6 +495,68 @@ def change_role(request):
             "previous_role": previous_role,
             "new_role": new_role,
         }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@transaction.atomic
+def promote_admin_role(request):
+    if not request.user.is_superuser:
+        return Response(
+            {"code": "superuser_required", "message": "Only a Django superuser can promote an admin."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    serializer = PrivilegedAdminPromotionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        target = User.objects.select_for_update().select_related("profile").get(
+            pk=serializer.validated_data["user_id"]
+        )
+    except User.DoesNotExist:
+        return Response(
+            {"code": "account_not_found", "message": "Account not found."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if target.is_superuser:
+        return Response(
+            {"code": "superuser_role_unchangeable", "message": "Superuser roles are managed separately."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    profile = UserProfile.objects.select_for_update().filter(user=target).first()
+    if profile is None:
+        return Response(
+            {"code": "account_profile_missing", "message": "Account profile is missing."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not target.is_active or not profile.email_verified:
+        return Response(
+            {"code": "account_not_eligible", "message": "Admin promotion requires an active, verified account."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if profile.role == UserProfile.Role.ADMIN:
+        return Response(
+            {"code": "role_unchanged", "message": "This account is already an admin."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    previous_role = profile.role
+    with transaction.atomic():
+        profile.role = UserProfile.Role.ADMIN
+        profile.session_version += 1
+        profile.save(update_fields=["role", "session_version"])
+        target.is_staff = True
+        target.save(update_fields=["is_staff"])
+        RoleChangeAuditLog.objects.create(
+            user=target,
+            previous_role=previous_role,
+            new_role=UserProfile.Role.ADMIN,
+            changed_by=request.user,
+            reason=serializer.validated_data["reason"],
+        )
+    return Response(
+        {"code": "role_changed", "message": "Admin role promoted through the privileged process."},
+        status=status.HTTP_200_OK,
     )
 
 

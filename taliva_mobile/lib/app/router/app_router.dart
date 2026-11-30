@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/authentication/presentation/account_activation_screen.dart';
+import '../../features/authentication/presentation/activation_pending_screen.dart';
 import '../../features/authentication/presentation/forgot_password_screen.dart';
 import '../../features/authentication/presentation/login_screen.dart';
 import '../../features/authentication/presentation/registration_screen.dart';
@@ -27,6 +29,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegistrationScreen(),
+      ),
+      GoRoute(
+        path: '/activation-pending',
+        builder: (context, state) {
+          final arguments = state.extra;
+          return ActivationPendingScreen(
+            arguments: arguments is ActivationPendingArguments
+                ? arguments
+                : const ActivationPendingArguments(email: ''),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/activate',
+        builder: (context, state) => AccountActivationScreen(
+          token: state.uri.queryParameters['token'],
+        ),
       ),
       GoRoute(
         path: '/forgot-password',

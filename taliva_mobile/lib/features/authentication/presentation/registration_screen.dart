@@ -6,6 +6,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../core/widgets/brand_mark.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../application/auth_controller.dart';
+import 'activation_pending_screen.dart';
 
 class RegistrationScreen extends ConsumerStatefulWidget {
   const RegistrationScreen({super.key});
@@ -156,28 +157,23 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                           return;
                         }
                         try {
-                          final message = await ref
+                          final result = await ref
                               .read(authControllerProvider.notifier)
                               .register(
                                 email: _email.text,
                                 password: _password.text,
                               );
                           if (context.mounted) {
-                            await showDialog<void>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: Text(l.text('createAccount')),
-                                content: Text(message),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: const Text('OK'),
-                                  ),
-                                ],
+                            context.go(
+                              '/activation-pending',
+                              extra: ActivationPendingArguments(
+                                email: _email.text.trim(),
+                                deliveryFailed: !result.activationEmailSent &&
+                                    !result.consoleOnly,
+                                consoleOnly: result.consoleOnly,
                               ),
                             );
                           }
-                          if (context.mounted) context.go('/login');
                         } catch (_) {}
                       },
                     ),

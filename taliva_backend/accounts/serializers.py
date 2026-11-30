@@ -1,7 +1,25 @@
 from django.contrib.auth import authenticate, password_validation
 from django.contrib.auth.models import User
 from rest_framework import serializers
+from rest_framework.exceptions import APIException, AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
+
+
+class SafeTokenRefreshSerializer(TokenRefreshSerializer):
+    """Reject refresh tokens for deleted accounts as authentication failures."""
+
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist as exc:
+            raise AuthenticationFailed("The account associated with this token is unavailable.") from exc
+
+
+class InactiveAccountError(APIException):
+    status_code = 403
+    default_detail = "Activate your account before signing in."
+    default_code = "account_inactive"
 
 
 class RegistrationSerializer(serializers.Serializer):
@@ -15,8 +33,7 @@ class RegistrationSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {
                         "non_field_errors": [
-                            "Unexpected fields are not accepted: "
-                            + ", ".join(unexpected_fields)
+                            "Unexpected fields are not accepted: " + ", ".join(unexpected_fields)
                         ]
                     }
                 )
@@ -70,6 +87,11 @@ class RoleChangeSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=10, max_length=500, trim_whitespace=True)
 
 
+class PrivilegedAdminPromotionSerializer(serializers.Serializer):
+    user_id = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(min_length=10, max_length=500, trim_whitespace=True)
+
+
 class MobileTokenObtainSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, trim_whitespace=False)
@@ -80,9 +102,7 @@ class MobileTokenObtainSerializer(serializers.Serializer):
         candidate = User.objects.filter(email__iexact=email).first()
 
         if candidate is not None and candidate.check_password(password) and not candidate.is_active:
-            raise serializers.ValidationError(
-                {"code": "account_inactive", "message": "Activate your account before signing in."}
-            )
+            raise InactiveAccountError()
 
         user = authenticate(username=email, password=password)
         if user is None or not user.is_active:

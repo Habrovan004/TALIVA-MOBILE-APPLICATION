@@ -1,0 +1,64 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174C3C">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("taliva-theme")||"dark";}catch(_){document.documentElement.dataset.theme="dark";}</script>
+  <style>html{background:#101A17;color-scheme:dark}html[data-theme="light"]{background:#f8f8f5;color-scheme:light}</style>
+  <title>{% block title %}Dashboard{% endblock %} · TALIVA</title>
+  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
+</head>
+<body class="dashboard-body">
+  <div class="app-shell">
+    <aside class="sidebar" id="dashboard-sidebar" aria-label="Main navigation">
+      <a class="brand" href="{% url 'dashboard:overview' %}" aria-label="TALIVA dashboard home">
+        <span class="brand-mark" aria-hidden="true">T</span>
+        <span class="brand-copy"><strong>TALIVA</strong><small>ADMIN CONSOLE</small></span>
+      </a>
+      <div class="sidebar-label">WORKSPACE</div>
+      <nav class="side-nav">
+        <a class="side-link {% if request.resolver_match.url_name == 'users' or request.resolver_match.url_name == 'user-create' or request.resolver_match.url_name == 'user-detail' or request.resolver_match.url_name == 'user-edit' %}is-active{% endif %}" href="{% url 'dashboard:users' %}"><span class="nav-symbol" aria-hidden="true">♙</span><span>User management</span></a>
+        <a class="side-link {% if request.resolver_match.url_name == 'overview' %}is-active{% endif %}" href="{% url 'dashboard:overview' %}">
+          <span class="nav-symbol" aria-hidden="true">◫</span><span>Overview</span>
+        </a>
+        <a class="side-link {% if request.resolver_match.url_name == 'customers' or request.resolver_match.url_name == 'customer-detail' %}is-active{% endif %}" href="{% url 'dashboard:customers' %}"><span class="nav-symbol" aria-hidden="true">♙</span><span>Customers</span></a>
+        <a class="side-link {% if request.resolver_match.url_name == 'operators' or request.resolver_match.url_name == 'operator-detail' %}is-active{% endif %}" href="{% url 'dashboard:operators' %}"><span class="nav-symbol" aria-hidden="true">⌂</span><span>Operators</span></a>
+        <a class="side-link {% if request.resolver_match.url_name == 'bookings' or request.resolver_match.url_name == 'booking-detail' %}is-active{% endif %}" href="{% url 'dashboard:bookings' %}"><span class="nav-symbol" aria-hidden="true">▤</span><span>Bookings</span></a>
+        <a class="side-link {% if request.resolver_match.url_name == 'listings' or request.resolver_match.url_name == 'listing-detail' %}is-active{% endif %}" href="{% url 'dashboard:listings' %}"><span class="nav-symbol" aria-hidden="true">◇</span><span>Listings</span></a>
+        <a class="side-link {% if request.resolver_match.url_name == 'destinations' or request.resolver_match.url_name == 'destination-edit' %}is-active{% endif %}" href="{% url 'dashboard:destinations' %}"><span class="nav-symbol" aria-hidden="true">⌖</span><span>Destinations</span></a>
+        <a class="side-link {% if request.resolver_match.url_name == 'categories' or request.resolver_match.url_name == 'category-edit' %}is-active{% endif %}" href="{% url 'dashboard:categories' %}"><span class="nav-symbol" aria-hidden="true">▦</span><span>Categories</span></a>
+        <div class="sidebar-label nav-section-label">OVERSIGHT</div>
+        <a class="side-link {% if request.resolver_match.url_name == 'audit-logs' %}is-active{% endif %}" href="{% url 'dashboard:audit-logs' %}"><span class="nav-symbol" aria-hidden="true">≡</span><span>Audit logs</span></a>
+        <a class="side-link {% if request.resolver_match.url_name == 'system' %}is-active{% endif %}" href="{% url 'dashboard:system' %}"><span class="nav-symbol" aria-hidden="true">⚙</span><span>System</span></a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-note"><span class="note-dot"></span><span>Discover Tanzania.<br>Travel Your Way.</span></div>
+        <div class="sidebar-user"><span class="avatar">{{ request.user.get_short_name|default:request.user.email|first|upper }}</span><span class="user-copy"><strong>{{ request.user.get_full_name|default:request.user.email }}</strong><small>Administrator</small></span></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu" type="button" aria-label="Open navigation" aria-controls="dashboard-sidebar" aria-expanded="false" data-menu-toggle><span></span><span></span><span></span></button>
+        <div class="breadcrumb"><span>Workspace</span><span class="crumb-sep">/</span><strong>{% block breadcrumb %}Overview{% endblock %}</strong></div>
+        <div class="topbar-actions">
+          <a class="notification-button" href="{% url 'dashboard:notifications' %}" aria-label="{{ pending_notification_count }} pending notifications">
+            <span aria-hidden="true">♧</span><i class="notification-count">{{ pending_notification_count }}</i>
+          </a>
+          <button class="theme-toggle" type="button" data-theme-toggle aria-pressed="true" aria-label="Switch to light mode"><span class="theme-glyph" aria-hidden="true">☼</span><span class="theme-label">Light</span></button>
+          <details class="profile-menu"><summary aria-label="Administrator profile menu"><span class="avatar avatar-small">{{ request.user.get_short_name|default:request.user.email|first|upper }}</span><span class="profile-chevron" aria-hidden="true">⌄</span></summary><div class="profile-dropdown"><strong>{{ request.user.get_full_name|default:request.user.email }}</strong><small>{{ request.user.email }}</small><a href="{% url 'dashboard:system' %}">System overview</a><form method="post" action="{% url 'dashboard:logout' %}">{% csrf_token %}<button type="submit">Sign out</button></form></div></details>
+        </div>
+      </header>
+      <div class="content-area">
+        {% if messages %}<div class="message-stack" role="status">{% for message in messages %}<div class="message message-{{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+        {% block content %}{% endblock %}
+      </div>
+      <footer class="page-footer"><span>© {% now "Y" %} TALIVA</span><span>Tourism administration · Tanzania</span></footer>
+    </main>
+  </div>
+  <div class="sidebar-scrim" data-menu-close></div>
+  <script src="{% static 'dashboard/js/dashboard.js' %}" defer></script>
+</body>
+</html>

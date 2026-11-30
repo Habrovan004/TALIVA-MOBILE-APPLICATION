@@ -30,8 +30,7 @@ Requests return a generic success response regardless of whether an active accou
 
 ## Remaining work
 
-- Email verification during registration.
-- Account activation and deactivation.
+- Flutter email verification and activation journey.
 - Secure password reset.
 - Login attempt throttling.
 - JWT access/refresh credentials.
@@ -42,6 +41,8 @@ Requests return a generic success response regardless of whether an active accou
 
 - Public registration creates an inactive customer account.
 - Signed, expiring email activation links activate accounts.
+- Activation links are one-time and resend requests are rate-limited.
+- Public resend responses do not disclose whether an email belongs to an account.
 - Password reset uses signed, expiring tokens and generic responses.
 - Inactive/deactivated accounts cannot authenticate.
 - Login is limited to five attempts per minute per anonymous IP.

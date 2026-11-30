@@ -81,6 +81,30 @@ class AppLocalizations {
     'networkNote': 'Your account will need email activation before sign-in.',
     'registrationFieldsNote':
         'Account creation sends only email and password. Your name and phone are not sent or saved yet.',
+    'activationPendingTitle': 'Check your email',
+    'activationPendingBody':
+        'We created your customer account for this email address:',
+    'activationPendingInstructions':
+        'Open the activation message on this Android device to verify your email and activate your account.',
+    'activationSpamHint': 'If it is not in your inbox, check your spam folder.',
+    'activationConsoleOnly':
+        'This development setup does not deliver email to an inbox. Configure an SMTP provider, then request another activation email.',
+    'activationDeliveryFailed':
+        'Your account was created, but the activation email could not be delivered. You can request another email below.',
+    'resendActivation': 'Resend activation email',
+    'activationResendProcessed':
+        'If this email belongs to an account awaiting activation and delivery is available, instructions will be sent.',
+    'activationVerifying': 'Verifying your email…',
+    'activationSuccessTitle': 'Email verified',
+    'activationSuccessBody':
+        'Your TALIVA customer account is now active. Sign in to continue.',
+    'activationFailureTitle': 'Activation link unavailable',
+    'activationFailureBody':
+        'This link is invalid, expired, or has already been used. Request a new activation email and try again.',
+    'activationRetry': 'Try again',
+    'backToSignIn': 'Back to sign in',
+    'loginActivationNeeded':
+        'Activate your account from the email we sent before signing in.',
   };
 
   static const _swahili = <String, String>{
@@ -152,6 +176,30 @@ class AppLocalizations {
         'Akaunti itahitaji uthibitisho wa barua pepe kabla ya kuingia.',
     'registrationFieldsNote':
         'Kufungua akaunti hutuma barua pepe na nenosiri pekee. Jina na simu hazitumwi wala kuhifadhiwa kwa sasa.',
+    'activationPendingTitle': 'Angalia barua pepe yako',
+    'activationPendingBody':
+        'Akaunti yako ya mteja imeundwa kwa anwani hii ya barua pepe:',
+    'activationPendingInstructions':
+        'Fungua ujumbe wa uthibitisho kwenye simu hii ya Android ili kuthibitisha barua pepe na kuwezesha akaunti.',
+    'activationSpamHint': 'Usipoona ujumbe, angalia folda ya barua taka.',
+    'activationConsoleOnly':
+        'Mipangilio hii ya uendelezaji haitumi barua pepe kwenye kikasha. Sanidi SMTP kisha uombe barua pepe nyingine ya uthibitisho.',
+    'activationDeliveryFailed':
+        'Akaunti yako imeundwa lakini barua pepe ya uthibitisho haikutumwa. Unaweza kuomba itumwe tena hapa chini.',
+    'resendActivation': 'Tuma tena barua pepe ya uthibitisho',
+    'activationResendProcessed':
+        'Ikiwa barua pepe hii inahusiana na akaunti inayosubiri uthibitisho na huduma inapatikana, maelekezo yatatumwa.',
+    'activationVerifying': 'Inathibitisha barua pepe…',
+    'activationSuccessTitle': 'Barua pepe imethibitishwa',
+    'activationSuccessBody':
+        'Akaunti yako ya TALIVA imewezeshwa. Ingia ili uendelee.',
+    'activationFailureTitle': 'Kiungo cha uthibitisho hakipatikani',
+    'activationFailureBody':
+        'Kiungo si sahihi, muda wake umeisha, au tayari kimetumika. Omba barua pepe mpya ya uthibitisho ujaribu tena.',
+    'activationRetry': 'Jaribu tena',
+    'backToSignIn': 'Rudi kuingia',
+    'loginActivationNeeded':
+        'Thibitisha akaunti yako kupitia barua pepe tuliyotuma kabla ya kuingia.',
   };
 
   String text(String key) =>

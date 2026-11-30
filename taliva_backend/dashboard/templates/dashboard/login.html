@@ -1,0 +1,39 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174C3C">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("taliva-theme")||"dark";}catch(_){document.documentElement.dataset.theme="dark";}</script>
+  <style>html{background:#101A17;color-scheme:dark}html[data-theme="light"]{background:#f8f8f5;color-scheme:light}</style>
+  <title>Administrator sign in · TALIVA</title>
+  <link rel="stylesheet" href="{% static 'dashboard/css/dashboard.css' %}">
+</head>
+<body class="login-body">
+  <main class="login-layout">
+    <section class="login-story" aria-label="TALIVA">
+      <a class="brand brand-light" href="{% url 'dashboard:login' %}"><span class="brand-mark" aria-hidden="true">T</span><span class="brand-copy"><strong>TALIVA</strong><small>ADMIN CONSOLE</small></span></a>
+      <div class="story-copy"><span class="eyebrow">TANZANIA, THROUGH LOCAL EYES</span><h1>Discover Tanzania.<br><em>Travel Your Way.</em></h1><p>One workspace to help local journeys run beautifully.</p></div>
+      <div class="story-footer"><span class="story-sun" aria-hidden="true">✳</span><span>Built for the people who make<br>every journey matter.</span></div>
+    </section>
+    <section class="login-panel">
+      <div class="login-card">
+        <div class="login-heading"><span class="login-icon" aria-hidden="true">↗</span><p class="eyebrow">ADMINISTRATOR ACCESS</p><h2>Welcome back</h2><p>Sign in with your TALIVA administrator account.</p></div>
+        {% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors.0 }}</div>{% endif %}
+        <form method="post" action="{% url 'dashboard:login' %}" class="login-form" novalidate>
+          {% csrf_token %}
+          {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+          {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+          <div class="field-group"><label for="{{ form.username.id_for_label }}">Email or username</label>{{ form.username }}{% for error in form.username.errors %}<span class="field-error">{{ error }}</span>{% endfor %}</div>
+          <div class="field-group"><label for="{{ form.password.id_for_label }}">Password</label>{{ form.password }}{% for error in form.password.errors %}<span class="field-error">{{ error }}</span>{% endfor %}</div>
+          {% if form.non_field_errors %}<div class="assistive-only" aria-hidden="true"></div>{% endif %}
+          <button class="button button-primary login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+        <div class="login-security"><span aria-hidden="true">▣</span> Secure administrator access</div>
+      </div>
+      <p class="login-footnote">TALIVA · Tourism, connected.</p>
+    </section>
+  </main>
+<script src="{% static 'dashboard/js/dashboard.js' %}" defer></script>
+</body>
+</html>

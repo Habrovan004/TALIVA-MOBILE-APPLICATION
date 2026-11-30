@@ -2,6 +2,17 @@ from django.conf import settings
 from django.db import models
 
 
+class ImmutableOperatorAuditQuerySet(models.QuerySet):
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise RuntimeError("Operator audit records are immutable.")
+
+    def update(self, **kwargs):
+        raise RuntimeError("Operator audit records are immutable.")
+
+    def delete(self):
+        raise RuntimeError("Operator audit records cannot be deleted.")
+
+
 class OperatorOrganization(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -148,6 +159,7 @@ class OperatorVerification(models.Model):
 
 
 class OperatorAuditLog(models.Model):
+    objects = ImmutableOperatorAuditQuerySet.as_manager()
     organization = models.ForeignKey(
         OperatorOrganization,
         on_delete=models.PROTECT,

@@ -130,6 +130,9 @@ class BookingStatusHistory(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
 
     class QuerySet(models.QuerySet):
+        def bulk_update(self, objs, fields, batch_size=None):
+            raise RuntimeError("Booking history records are immutable.")
+
         def update(self, **kwargs):
             raise RuntimeError("Booking history records are immutable.")
 

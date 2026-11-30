@@ -6,6 +6,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../core/widgets/brand_mark.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../application/auth_controller.dart';
+import 'activation_pending_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -105,11 +106,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 if (auth.notice != null) ...[
                   Text(
-                    auth.notice!,
+                    auth.noticeCode == 'account_inactive'
+                        ? l.text('loginActivationNeeded')
+                        : auth.notice!,
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
+                  if (auth.noticeCode == 'account_inactive')
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => context.go(
+                          '/activation-pending',
+                          extra: ActivationPendingArguments(
+                            email: _email.text.trim(),
+                          ),
+                        ),
+                        icon: const Icon(Icons.mark_email_read_outlined),
+                        label: Text(l.text('resendActivation')),
+                      ),
+                    ),
                   const SizedBox(height: 12),
                 ],
                 PrimaryButton(

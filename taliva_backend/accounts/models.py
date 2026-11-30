@@ -2,6 +2,17 @@ from django.conf import settings
 from django.db import models
 
 
+class ImmutableAuditQuerySet(models.QuerySet):
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise RuntimeError("Audit records are immutable.")
+
+    def update(self, **kwargs):
+        raise RuntimeError("Audit records are immutable.")
+
+    def delete(self):
+        raise RuntimeError("Audit records cannot be deleted.")
+
+
 class UserProfile(models.Model):
     class Role(models.TextChoices):
         CUSTOMER = "customer", "Customer"
@@ -25,6 +36,7 @@ class UserProfile(models.Model):
 
 
 class RoleChangeAuditLog(models.Model):
+    objects = ImmutableAuditQuerySet.as_manager()
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -50,3 +62,32 @@ class RoleChangeAuditLog(models.Model):
 
     def delete(self, *args, **kwargs):
         raise RuntimeError("Role change audit records cannot be deleted.")
+
+
+class AccountStatusAuditLog(models.Model):
+    objects = ImmutableAuditQuerySet.as_manager()
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="account_status_audits",
+    )
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="account_status_changes_made",
+    )
+    previous_active = models.BooleanField()
+    new_active = models.BooleanField()
+    reason = models.CharField(max_length=500, blank=True)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at"]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise RuntimeError("Account status audit records are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError("Account status audit records cannot be deleted.")

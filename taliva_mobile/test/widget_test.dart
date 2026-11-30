@@ -10,6 +10,9 @@ import 'package:taliva_mobile/core/network/api_failure.dart';
 import 'package:taliva_mobile/core/storage/token_storage.dart';
 import 'package:taliva_mobile/features/authentication/application/auth_controller.dart';
 import 'package:taliva_mobile/features/authentication/data/auth_repository.dart';
+import 'package:taliva_mobile/features/authentication/presentation/account_activation_screen.dart';
+import 'package:taliva_mobile/features/authentication/presentation/activation_pending_screen.dart';
+import 'package:taliva_mobile/features/authentication/presentation/login_screen.dart';
 import 'package:taliva_mobile/features/authentication/presentation/registration_screen.dart';
 import 'package:taliva_mobile/features/onboarding/presentation/onboarding_screen.dart';
 
@@ -165,15 +168,14 @@ void main() {
 
     expect(find.text('Passwords do not match.'), findsNothing);
     expect(repository.registerCalls, 1);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Check your email'), findsOneWidget);
+    expect(find.text('asha@example.com'), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Fake registration accepted.'),
+      find.text(
+        'Open the activation message on this Android device to verify your email and activate your account.',
       ),
       findsOneWidget,
     );
-    expect(find.text('Fake registration accepted.'), findsOneWidget);
   });
 
   testWidgets('registration displays backend field validation details', (
@@ -218,6 +220,111 @@ void main() {
     expect(repository.registerCalls, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('activation link confirms account and shows success',
+      (tester) async {
+    usePortraitViewport(tester);
+    final repository = _FakeAuthRepository();
+    await _pumpActivation(tester, repository, token: 'activation-token');
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Email verified'), findsOneWidget);
+    expect(
+      find.text(
+          'Your TALIVA customer account is now active. Sign in to continue.'),
+      findsOneWidget,
+    );
+    expect(repository.activationTokens, ['activation-token']);
+  });
+
+  testWidgets('activation screen explains an invalid link', (tester) async {
+    usePortraitViewport(tester);
+    final repository = _FakeAuthRepository(
+      activationFailure: const ApiFailure(
+        'The activation link is invalid or has expired.',
+        code: 'invalid_or_expired_activation',
+        statusCode: 400,
+      ),
+    );
+    await _pumpActivation(tester, repository, token: 'bad-token');
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Activation link unavailable'), findsOneWidget);
+    expect(
+      find.text(
+        'This link is invalid, expired, or has already been used. Request a new activation email and try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(repository.activationTokens, ['bad-token']);
+  });
+
+  testWidgets('pending activation can request a resend', (tester) async {
+    usePortraitViewport(tester);
+    final repository = _FakeAuthRepository();
+    await _pumpPendingActivation(tester, repository, email: 'asha@example.com');
+
+    await tester.tap(find.text('Resend activation email'));
+    await tester.pumpAndSettle();
+
+    expect(repository.resendEmails, ['asha@example.com']);
+    expect(
+      find.text(
+        'If this email belongs to an account awaiting activation and delivery is available, instructions will be sent.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('pending activation reports resend errors', (tester) async {
+    usePortraitViewport(tester);
+    final repository = _FakeAuthRepository(
+      resendFailure: const ApiFailure(
+        'Cannot reach TALIVA right now. Check your connection.',
+        statusCode: 0,
+      ),
+    );
+    await _pumpPendingActivation(tester, repository, email: 'asha@example.com');
+
+    await tester.tap(find.text('Resend activation email'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Cannot reach TALIVA right now. Check your connection.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('inactive login directs customer to activation resend',
+      (tester) async {
+    usePortraitViewport(tester);
+    final repository = _FakeAuthRepository(
+      signInFailure: const ApiFailure(
+        'Activate your account before signing in.',
+        code: 'account_inactive',
+        statusCode: 403,
+      ),
+    );
+    await _pumpLogin(tester, repository);
+    await tester.enterText(
+        find.byType(TextFormField).at(0), 'asha@example.com');
+    await tester.enterText(
+        find.byType(TextFormField).at(1), 'Strong-Taliva-123!');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+          'Activate your account from the email we sent before signing in.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Resend activation email'));
+    await tester.pumpAndSettle();
+    expect(find.text('Check your email'), findsOneWidget);
+    expect(find.text('asha@example.com'), findsOneWidget);
+  });
 }
 
 Future<void> _pumpRegistration(
@@ -231,6 +338,12 @@ Future<void> _pumpRegistration(
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegistrationScreen(),
+      ),
+      GoRoute(
+        path: '/activation-pending',
+        builder: (context, state) => ActivationPendingScreen(
+          arguments: state.extra! as ActivationPendingArguments,
+        ),
       ),
       GoRoute(
         path: '/login',
@@ -268,19 +381,152 @@ Future<void> _acceptTerms(WidgetTester tester) async {
 }
 
 class _FakeAuthRepository extends AuthRepository {
-  _FakeAuthRepository({this.registerFailure})
-      : super(ApiClient(TokenStorage()), TokenStorage());
+  _FakeAuthRepository({
+    this.registerFailure,
+    this.activationFailure,
+    this.resendFailure,
+    this.signInFailure,
+  }) : super(ApiClient(TokenStorage()), TokenStorage());
 
   final Object? registerFailure;
+  final Object? activationFailure;
+  final Object? resendFailure;
+  final Object? signInFailure;
 
   var registerCalls = 0;
+  final activationTokens = <String>[];
+  final resendEmails = <String>[];
 
   @override
-  Future<String> register(
-      {required String email, required String password}) async {
+  Future<RegistrationResult> register({
+    required String email,
+    required String password,
+  }) async {
     registerCalls++;
     final failure = registerFailure;
     if (failure != null) throw failure;
-    return 'Fake registration accepted.';
+    return const RegistrationResult(
+      message: 'Fake registration accepted.',
+      activationEmailSent: true,
+    );
   }
+
+  @override
+  Future<String> activateAccount(String token) async {
+    activationTokens.add(token);
+    final failure = activationFailure;
+    if (failure != null) throw failure;
+    return 'Account activated successfully.';
+  }
+
+  @override
+  Future<String> resendActivation(String email) async {
+    resendEmails.add(email);
+    final failure = resendFailure;
+    if (failure != null) throw failure;
+    return 'If an account matches, instructions will be sent.';
+  }
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    final failure = signInFailure;
+    if (failure != null) throw failure;
+  }
+}
+
+Future<void> _pumpActivation(
+  WidgetTester tester,
+  _FakeAuthRepository repository, {
+  required String token,
+}) async {
+  final router = GoRouter(
+    initialLocation: '/activate?token=$token',
+    routes: [
+      GoRoute(
+        path: '/activate',
+        builder: (context, state) => AccountActivationScreen(
+          token: state.uri.queryParameters['token'],
+        ),
+      ),
+      GoRoute(
+        path: '/login',
+        builder: (context, state) =>
+            const Scaffold(body: Text('Sign in route')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        appRouterProvider.overrideWithValue(router),
+        authRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: const TalivaApp(),
+    ),
+  );
+  await tester.pump();
+}
+
+Future<void> _pumpPendingActivation(
+  WidgetTester tester,
+  _FakeAuthRepository repository, {
+  required String email,
+}) async {
+  final router = GoRouter(
+    initialLocation: '/activation-pending',
+    routes: [
+      GoRoute(
+        path: '/activation-pending',
+        builder: (context, state) => ActivationPendingScreen(
+          arguments: ActivationPendingArguments(email: email),
+        ),
+      ),
+      GoRoute(
+        path: '/login',
+        builder: (context, state) =>
+            const Scaffold(body: Text('Sign in route')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        appRouterProvider.overrideWithValue(router),
+        authRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: const TalivaApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pumpLogin(
+  WidgetTester tester,
+  _FakeAuthRepository repository,
+) async {
+  final router = GoRouter(
+    initialLocation: '/login',
+    routes: [
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/activation-pending',
+        builder: (context, state) => ActivationPendingScreen(
+          arguments: state.extra! as ActivationPendingArguments,
+        ),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        appRouterProvider.overrideWithValue(router),
+        authRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: const TalivaApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
 }

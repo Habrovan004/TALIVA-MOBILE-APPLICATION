@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Activate your TALIVA account</title>
+  </head>
+  <body style="margin:0;background:#f7f4ec;color:#252b27;font-family:Arial,sans-serif">
+    <main style="max-width:520px;margin:48px auto;padding:32px;background:#fff;border-radius:16px;box-sizing:border-box">
+      <p style="margin:0 0 28px;color:#174c3c;font-size:14px;font-weight:bold;letter-spacing:2px">TALIVA</p>
+      {% if state == "confirmation" %}
+        <h1 style="color:#174c3c">Verify your email</h1>
+        <p>Confirm that this email address belongs to you to activate your TALIVA customer account.</p>
+        <form method="post" action="{% url 'browser-account-activation' %}">
+          {% csrf_token %}
+          <input type="hidden" name="token" value="{{ token }}">
+          <button type="submit" style="display:inline-block;border:0;border-radius:8px;background:#174c3c;color:#fff;font-size:16px;font-weight:bold;padding:14px 22px;cursor:pointer">Verify my account</button>
+        </form>
+        <p style="margin-top:24px;color:#59615c">This link expires after {{ activation_hours }} hours. If you did not create this account, you can ignore this page.</p>
+      {% elif state == "success" %}
+        <h1 style="color:#174c3c">Your account is activated</h1>
+        <p>Your email has been verified. You can now return to TALIVA and sign in.</p>
+      {% elif state == "activation_expired" %}
+        <h1 style="color:#174c3c">This link has expired</h1>
+        <p>Activation links are valid for 24 hours. Return to TALIVA and request a new activation email.</p>
+      {% elif state == "activation_already_used" %}
+        <h1 style="color:#174c3c">Your account is already activated</h1>
+        <p>You can return to TALIVA and sign in.</p>
+      {% elif state == "activation_profile_missing" %}
+        <h1 style="color:#174c3c">We could not activate your account</h1>
+        <p>Please contact TALIVA support for help.</p>
+      {% else %}
+        <h1 style="color:#174c3c">This link is invalid</h1>
+        <p>Request a new activation email from TALIVA and try again.</p>
+      {% endif %}
+      <p style="margin-top:32px;color:#59615c">Discover Tanzania. Travel Your Way.</p>
+    </main>
+  </body>
+</html>

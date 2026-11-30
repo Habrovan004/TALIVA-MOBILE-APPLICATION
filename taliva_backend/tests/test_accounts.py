@@ -1,8 +1,10 @@
+from unittest.mock import patch
+
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.test import APIClient
@@ -15,6 +17,7 @@ class AccountEndpointTests(TestCase):
     def setUp(self):
         self.client = APIClient()
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_register_creates_inactive_customer_and_sends_activation_email(self):
         response = self.client.post(
             "/api/v1/auth/register/",
@@ -28,6 +31,22 @@ class AccountEndpointTests(TestCase):
         self.assertFalse(user.is_active)
         self.assertEqual(user.profile.role, UserProfile.Role.CUSTOMER)
         self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue("/accounts/activate/?token=" in mail.outbox[0].body)
+        self.assertTrue("taliva:///" not in mail.outbox[0].body)
+
+    @patch("accounts.views.send_activation_email", side_effect=OSError("private SMTP detail"))
+    def test_registration_reports_delivery_failure_without_exposing_provider_error(self, _send):
+        response = self.client.post(
+            "/api/v1/auth/register/",
+            {"email": "delivery-failure@example.com", "password": "Strong-Taliva-123!"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["code"], "activation_delivery_failed")
+        self.assertNotIn("private SMTP detail", str(response.json()))
+        user = User.objects.get(email="delivery-failure@example.com")
+        self.assertFalse(user.is_active)
 
     def test_duplicate_email_is_rejected(self):
         User.objects.create_user(
@@ -276,6 +295,42 @@ class AccountActivationEndpointTests(TestCase):
         self.assertTrue(user.is_active)
         self.assertTrue(profile.email_verified)
 
+    def test_activation_token_cannot_be_reused(self):
+        user = User.objects.create_user(
+            username="replay@example.com",
+            email="replay@example.com",
+            password="Strong-Taliva-123!",
+            is_active=False,
+        )
+        UserProfile.objects.create(user=user, role=UserProfile.Role.CUSTOMER)
+        token = make_activation_token(user)
+
+        first = self.client.post("/api/v1/auth/activate/", {"token": token}, format="json")
+        replay = self.client.post("/api/v1/auth/activate/", {"token": token}, format="json")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(replay.status_code, 409)
+        self.assertEqual(replay.json()["code"], "activation_already_used")
+
+    @override_settings(ACCOUNT_ACTIVATION_TIMEOUT=86400)
+    def test_expired_activation_token_is_rejected(self):
+        user = User.objects.create_user(
+            username="expired@example.com",
+            email="expired@example.com",
+            password="Strong-Taliva-123!",
+            is_active=False,
+        )
+        UserProfile.objects.create(user=user, role=UserProfile.Role.CUSTOMER)
+        with patch("django.core.signing.time.time", return_value=1_600_000_000):
+            token = make_activation_token(user)
+
+        response = self.client.post("/api/v1/auth/activate/", {"token": token}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "invalid_or_expired_activation")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+
     def test_invalid_activation_token_is_rejected(self):
         response = self.client.post(
             "/api/v1/auth/activate/",
@@ -303,6 +358,98 @@ class AccountActivationEndpointTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["code"], "account_inactive")
+
+        mobile_response = self.client.post(
+            "/api/v1/auth/mobile/token/",
+            {"email": "inactive@example.com", "password": "Strong-Taliva-123!"},
+            format="json",
+        )
+        self.assertEqual(mobile_response.status_code, 403)
+        self.assertEqual(mobile_response.json()["code"], "account_inactive")
+
+    def test_mobile_login_succeeds_after_activation(self):
+        user = User.objects.create_user(
+            username="activated-mobile@example.com",
+            email="activated-mobile@example.com",
+            password="Strong-Taliva-123!",
+            is_active=False,
+        )
+        UserProfile.objects.create(user=user, role=UserProfile.Role.CUSTOMER)
+        token = make_activation_token(user)
+        activated = self.client.post("/api/v1/auth/activate/", {"token": token}, format="json")
+
+        response = self.client.post(
+            "/api/v1/auth/mobile/token/",
+            {"email": user.email, "password": "Strong-Taliva-123!"},
+            format="json",
+        )
+
+        self.assertEqual(activated.status_code, 200)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.json())
+        self.assertIn("refresh", response.json())
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class ActivationResendEndpointTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def test_resend_is_generic_and_sends_only_for_pending_accounts(self):
+        user = User.objects.create_user(
+            username="resend@example.com",
+            email="resend@example.com",
+            password="Strong-Taliva-123!",
+            is_active=False,
+        )
+        UserProfile.objects.create(user=user, role=UserProfile.Role.CUSTOMER)
+
+        existing = self.client.post(
+            "/api/v1/auth/activate/resend/",
+            {"email": user.email},
+            format="json",
+        )
+        sent_count = len(mail.outbox)
+        unknown = self.client.post(
+            "/api/v1/auth/activate/resend/",
+            {"email": "unknown-resend@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(existing.status_code, 200)
+        self.assertEqual(unknown.status_code, 200)
+        self.assertEqual(existing.json(), unknown.json())
+        self.assertEqual(existing.json()["code"], "activation_resend_processed")
+        self.assertEqual(sent_count, 1)
+        self.assertEqual(len(mail.outbox), sent_count)
+
+    def test_resend_is_rate_limited(self):
+        statuses = [
+            self.client.post(
+                "/api/v1/auth/activate/resend/",
+                {"email": "rate-limit@example.com"},
+                format="json",
+            ).status_code
+            for _ in range(6)
+        ]
+
+        self.assertEqual(statuses[:3], [200] * 3)
+        self.assertEqual(statuses[3:], [429] * 3)
+
+    def test_resend_rate_limit_is_scoped_to_email_across_client_ips(self):
+        statuses = [
+            self.client.post(
+                "/api/v1/auth/activate/resend/",
+                {"email": "shared-target@example.com"},
+                format="json",
+                REMOTE_ADDR=f"192.0.2.{index}",
+            ).status_code
+            for index in range(1, 5)
+        ]
+
+        self.assertEqual(statuses[:3], [200] * 3)
+        self.assertEqual(statuses[3], 429)
 
 
 class AccountLifecycleEndpointTests(TestCase):

@@ -18,6 +18,9 @@ class ListingDestinationSerializer(serializers.ModelSerializer):
 
 
 class ListingSerializer(serializers.ModelSerializer):
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=ListingCategory.objects.filter(is_active=True),
+    )
     destinations = serializers.PrimaryKeyRelatedField(
         many=True,
         queryset=ListingDestination.objects.all(),

@@ -1,11 +1,10 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.models import UserProfile
 from accounts.permissions import IsAdminRole
 
 from .models import (
@@ -23,6 +22,7 @@ from .serializers import (
     OperatorOrganizationSerializer,
     OperatorVerificationReviewSerializer,
 )
+from .services import review_operator_application, review_operator_verification
 
 
 @api_view(["POST"])
@@ -55,60 +55,25 @@ def submit_application(request):
 @api_view(["POST"])
 @permission_classes([IsAdminRole])
 def review_application(request, application_id):
-    try:
-        application = OperatorApplication.objects.select_related(
-            "organization", "applicant", "applicant__profile"
-        ).get(pk=application_id)
-    except OperatorApplication.DoesNotExist:
-        return Response(
-            {"code": "application_not_found", "message": "Application not found."},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-
-    if application.status != OperatorApplication.Status.PENDING:
-        return Response(
-            {
-                "code": "application_already_reviewed",
-                "message": "Application has already been reviewed.",
-            },
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
     serializer = OperatorApplicationReviewSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    decision = serializer.validated_data["decision"]
-
-    with transaction.atomic():
-        application.status = decision
-        application.review_notes = serializer.validated_data["review_notes"]
-        application.reviewed_by = request.user
-        application.reviewed_at = timezone.now()
-        application.save(update_fields=["status", "review_notes", "reviewed_by", "reviewed_at"])
-
-        if decision == OperatorApplication.Status.APPROVED:
-            application.organization.status = OperatorOrganization.Status.ACTIVE
-            application.organization.save(update_fields=["status"])
-            OperatorMembership.objects.create(
-                organization=application.organization,
-                user=application.applicant,
-                role=OperatorMembership.Role.OWNER,
-            )
-            profile = getattr(application.applicant, "profile", None)
-            if profile is not None:
-                profile.role = UserProfile.Role.OPERATOR
-                profile.session_version += 1
-                profile.save(update_fields=["role", "session_version"])
-            application.applicant.is_staff = False
-            application.applicant.save(update_fields=["is_staff"])
-
-        OperatorAuditLog.objects.create(
-            organization=application.organization,
-            action="operator_application_reviewed",
+    try:
+        application = review_operator_application(
+            application_id=application_id,
+            decision=serializer.validated_data["decision"],
+            review_notes=serializer.validated_data["review_notes"],
             actor=request.user,
-            target_user=application.applicant,
-            details={"decision": decision, "application_id": application.id},
         )
-
+    except DjangoValidationError as exc:
+        if not OperatorApplication.objects.filter(pk=application_id).exists():
+            return Response(
+                {"code": "application_not_found", "message": "Application not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(
+            {"code": "application_review_invalid", "message": exc.messages[0]},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     return Response({"code": "application_reviewed", "status": application.status})
 
 
@@ -168,35 +133,23 @@ def add_membership(request, organization_id):
 @api_view(["POST"])
 @permission_classes([IsAdminRole])
 def review_verification(request, organization_id):
-    try:
-        organization = OperatorOrganization.objects.select_related("verification").get(
-            pk=organization_id
-        )
-    except OperatorOrganization.DoesNotExist:
-        return Response(
-            {"code": "organization_not_found", "message": "Organization not found."},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-
     serializer = OperatorVerificationReviewSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-
-    verification = organization.verification
-    decision = serializer.validated_data["decision"]
-    verification.status = decision
-    verification.notes = serializer.validated_data["notes"]
-    verification.reviewed_by = request.user
-    verification.reviewed_at = timezone.now()
-    verification.save(update_fields=["status", "notes", "reviewed_by", "reviewed_at"])
-
-    if decision == OperatorVerification.Status.APPROVED:
-        organization.status = OperatorOrganization.Status.ACTIVE
-        organization.save(update_fields=["status"])
-
-    OperatorAuditLog.objects.create(
-        organization=organization,
-        action="operator_verification_reviewed",
-        actor=request.user,
-        details={"decision": decision},
-    )
+    try:
+        verification = review_operator_verification(
+            organization_id=organization_id,
+            decision=serializer.validated_data["decision"],
+            notes=serializer.validated_data["notes"],
+            actor=request.user,
+        )
+    except DjangoValidationError as exc:
+        if not OperatorOrganization.objects.filter(pk=organization_id).exists():
+            return Response(
+                {"code": "organization_not_found", "message": "Organization not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(
+            {"code": "verification_review_invalid", "message": exc.messages[0]},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     return Response({"code": "verification_reviewed", "status": verification.status})

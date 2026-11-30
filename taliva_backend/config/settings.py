@@ -2,8 +2,11 @@ import os
 import sys
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
+
+from config.email_settings import email_settings_from_environment
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -13,6 +16,12 @@ if not SECRET_KEY:
     raise RuntimeError("DJANGO_SECRET_KEY must be set in the environment.")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() in {"1", "true", "yes"}
+TRUST_X_FORWARDED_PROTO = os.environ.get("DJANGO_TRUST_X_FORWARDED_PROTO", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if TRUST_X_FORWARDED_PROTO else None
 
 
 def parse_comma_separated_hosts(value):
@@ -22,6 +31,18 @@ def parse_comma_separated_hosts(value):
 ALLOWED_HOSTS = parse_comma_separated_hosts(
     os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 )
+
+TALIVA_PUBLIC_BASE_URL = (
+    os.environ.get("TALIVA_PUBLIC_BASE_URL", "http://localhost:8000").strip().rstrip("/")
+)
+_public_base_parts = urlsplit(TALIVA_PUBLIC_BASE_URL)
+if (
+    _public_base_parts.scheme not in {"http", "https"}
+    or not _public_base_parts.netloc
+    or _public_base_parts.query
+    or _public_base_parts.fragment
+):
+    raise RuntimeError("TALIVA_PUBLIC_BASE_URL must be an HTTP or HTTPS origin/base path.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -33,6 +54,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "corsheaders",
     "accounts.apps.AccountsConfig",
+    "dashboard.apps.DashboardConfig",
     "operators.apps.OperatorsConfig",
     "marketplace.apps.MarketplaceConfig",
     "bookings.apps.BookingsConfig",
@@ -64,6 +86,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "dashboard.context_processors.dashboard_notifications",
             ],
         },
     },
@@ -130,6 +153,8 @@ REST_FRAMEWORK = {
         "anon": "100/hour",
         "user": "1000/hour",
         "login": "5/minute",
+        "activation_resend": os.environ.get("ACTIVATION_RESEND_RATE", "5/hour"),
+        "activation_resend_email": os.environ.get("ACTIVATION_RESEND_EMAIL_RATE", "3/hour"),
     },
 }
 
@@ -186,17 +211,15 @@ CSRF_COOKIE_SECURE = os.environ.get("DJANGO_CSRF_COOKIE_SECURE", "false").lower(
     "yes",
 }
 
-EMAIL_BACKEND = os.environ.get(
-    "EMAIL_BACKEND",
-    "django.core.mail.backends.console.EmailBackend",
-)
-EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "25"))
-EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "false").lower() in {"1", "true", "yes"}
-EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() in {"1", "true", "yes"}
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@taliva.local")
+_email_settings = email_settings_from_environment()
+EMAIL_BACKEND = _email_settings["EMAIL_BACKEND"]
+EMAIL_HOST = _email_settings["EMAIL_HOST"]
+EMAIL_PORT = _email_settings["EMAIL_PORT"]
+EMAIL_USE_TLS = _email_settings["EMAIL_USE_TLS"]
+EMAIL_USE_SSL = _email_settings["EMAIL_USE_SSL"]
+EMAIL_HOST_USER = _email_settings["EMAIL_HOST_USER"]
+EMAIL_HOST_PASSWORD = _email_settings["EMAIL_HOST_PASSWORD"]
+DEFAULT_FROM_EMAIL = _email_settings["DEFAULT_FROM_EMAIL"]
 
 PASSWORD_RESET_TIMEOUT = int(os.environ.get("DJANGO_PASSWORD_RESET_TIMEOUT", "3600"))
 PASSWORD_RESET_BASE_URL = os.environ.get(
@@ -205,7 +228,7 @@ PASSWORD_RESET_BASE_URL = os.environ.get(
 
 ACCOUNT_ACTIVATION_TIMEOUT = int(os.environ.get("DJANGO_ACCOUNT_ACTIVATION_TIMEOUT", "86400"))
 ACCOUNT_ACTIVATION_BASE_URL = os.environ.get(
-    "ACCOUNT_ACTIVATION_BASE_URL", "http://localhost:3000/activate-account"
+    "ACCOUNT_ACTIVATION_BASE_URL", "taliva:///activate?token={token}"
 )
 
 BOOKING_PENDING_EXPIRY_HOURS = int(os.environ.get("BOOKING_PENDING_EXPIRY_HOURS", "24"))

@@ -11,9 +11,7 @@ class AllowedHostsConfigurationTests(SimpleTestCase):
             ["localhost", "127.0.0.1", "192.168.1.3"],
         )
 
-    @override_settings(
-        ALLOWED_HOSTS=["localhost", "127.0.0.1", "192.168.1.3"]
-    )
+    @override_settings(ALLOWED_HOSTS=["localhost", "127.0.0.1", "192.168.1.3"])
     def test_local_development_hosts_are_accepted_with_port(self):
         client = APIClient()
 
@@ -25,9 +23,7 @@ class AllowedHostsConfigurationTests(SimpleTestCase):
                 )
                 self.assertEqual(response.status_code, 200)
 
-    @override_settings(
-        ALLOWED_HOSTS=["localhost", "127.0.0.1", "192.168.1.3"]
-    )
+    @override_settings(ALLOWED_HOSTS=["localhost", "127.0.0.1", "192.168.1.3"])
     def test_unlisted_host_is_rejected(self):
         response = APIClient().get(
             "/api/v1/health/",

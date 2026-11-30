@@ -1,0 +1,47 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Overview{% endblock %}
+{% block breadcrumb %}Overview{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div><p class="eyebrow">TALIVA OPERATIONS</p><h1>Good day, {{ request.user.get_short_name|default:request.user.email }} <span class="heading-spark" aria-hidden="true">✳</span></h1><p class="page-subtitle">A clear view of the journeys and people moving through TALIVA.</p></div>
+  <div class="date-chip"><span class="date-chip-dot"></span>{% now "l, j F Y" %}</div>
+</section>
+
+<section class="stat-grid" aria-label="Marketplace statistics">
+  <article class="stat-card stat-featured"><div class="stat-top"><span class="stat-icon icon-cream" aria-hidden="true">♙</span><span class="stat-period">ALL TIME</span></div><p class="stat-label">Customers</p><p class="stat-value">{{ stats.customers }}</p><p class="stat-foot">Registered customer accounts</p></article>
+  <article class="stat-card"><div class="stat-top"><span class="stat-icon icon-sand" aria-hidden="true">⌂</span><span class="stat-kicker">OPERATORS</span></div><p class="stat-label">Organizations</p><p class="stat-value">{{ stats.organizations }}</p><p class="stat-foot"><span class="accent-number">{{ stats.verified_operators }}</span> verified operators</p></article>
+  <article class="stat-card" id="pending-applications"><div class="stat-top"><span class="stat-icon icon-orange" aria-hidden="true">◷</span><span class="stat-kicker">NEEDS ATTENTION</span></div><p class="stat-label">Pending applications</p><p class="stat-value">{{ stats.pending_applications }}</p><p class="stat-foot">Operator applications awaiting review</p></article>
+  <article class="stat-card"><div class="stat-top"><span class="stat-icon icon-cream" aria-hidden="true">◇</span><span class="stat-kicker">LIVE MARKETPLACE</span></div><p class="stat-label">Published listings</p><p class="stat-value">{{ stats.published_listings }}</p><p class="stat-foot">Active and verified operator listings</p></article>
+</section>
+
+<section class="section-heading"><div><p class="eyebrow">BOOKING ACTIVITY</p><h2>Journeys in motion</h2></div><span class="section-caption">{{ stats.bookings }} bookings recorded</span></section>
+<section class="booking-summary" aria-label="Booking status totals">
+  <div class="booking-total"><span class="booking-total-label">TOTAL BOOKINGS</span><strong>{{ stats.bookings }}</strong><span class="booking-total-sub">Across all time</span></div>
+  <div class="booking-status status-pending"><span class="status-dot"></span><span><small>Pending</small><strong>{{ stats.pending_bookings }}</strong></span></div>
+  <div class="booking-status status-accepted"><span class="status-dot"></span><span><small>Accepted</small><strong>{{ stats.accepted_bookings }}</strong></span></div>
+  <div class="booking-status status-completed"><span class="status-dot"></span><span><small>Completed</small><strong>{{ stats.completed_bookings }}</strong></span></div>
+</section>
+
+<section class="chart-grid" aria-label="Growth and booking charts">
+  <article class="panel chart-panel"><div class="panel-heading"><div><h3>Booking trends</h3><p>New bookings by month</p></div><span class="chart-mark mark-green" aria-hidden="true">↗</span></div>
+    <div class="bar-chart" role="img" aria-label="Booking counts over the past six months">{% for point in booking_trend %}<div class="bar-column" title="{{ point.label }}: {{ point.value }} bookings"><div class="bar-track"><span class="bar-fill fill-green" style="height:{% widthratio point.value max_booking_trend 100 %}%"></span></div><span class="bar-value">{{ point.value }}</span><span class="bar-label">{{ point.label|slice:":3" }}</span></div>{% endfor %}</div>
+    {% if not stats.bookings %}<p class="chart-empty">Booking trends will appear when bookings are recorded.</p>{% endif %}
+  </article>
+  <article class="panel status-panel"><div class="panel-heading"><div><h3>Booking status</h3><p>Current distribution</p></div><span class="chart-mark mark-orange" aria-hidden="true">◉</span></div>
+    {% if booking_statuses %}<div class="status-list">{% for item in booking_statuses %}<div class="status-row"><span class="status-name"><i class="legend-dot status-{{ item.status }}"></i>{{ item.status|title }}</span><strong>{{ item.total }}</strong></div>{% endfor %}</div>{% else %}<div class="empty-state"><span class="empty-icon" aria-hidden="true">◷</span><strong>No bookings yet</strong><p>Status breakdowns will show here.</p></div>{% endif %}
+  </article>
+</section>
+
+<section class="growth-grid" aria-label="Customer and operator growth">
+  <article class="panel growth-panel"><div class="panel-heading"><div><h3>Customer growth</h3><p>New customer accounts · past 6 months</p></div><span class="growth-total">{{ stats.customers }}<small> total</small></span></div>
+    <div class="mini-chart" role="img" aria-label="Customer growth over the past six months">{% for point in customer_trend %}<div class="mini-column" title="{{ point.label }}: {{ point.value }} customers"><span class="mini-value">{{ point.value }}</span><span class="mini-track"><i class="mini-fill fill-green" style="height:{% widthratio point.value max_customer_trend 100 %}%"></i></span><span class="mini-label">{{ point.label|slice:":3" }}</span></div>{% endfor %}</div>
+  </article>
+  <article class="panel growth-panel"><div class="panel-heading"><div><h3>Operator growth</h3><p>New organizations · past 6 months</p></div><span class="growth-total">{{ stats.organizations }}<small> total</small></span></div>
+    <div class="mini-chart" role="img" aria-label="Operator organization growth over the past six months">{% for point in operator_trend %}<div class="mini-column" title="{{ point.label }}: {{ point.value }} organizations"><span class="mini-value">{{ point.value }}</span><span class="mini-track"><i class="mini-fill fill-sand" style="height:{% widthratio point.value max_operator_trend 100 %}%"></i></span><span class="mini-label">{{ point.label|slice:":3" }}</span></div>{% endfor %}</div>
+  </article>
+</section>
+
+<section class="panel payments-panel"><div class="panel-heading"><div><h3>Payment status</h3><p>Recorded booking payment statuses</p></div><span class="payment-note">No payment transaction or revenue records in the current schema</span></div>
+  {% if payment_statuses %}<div class="payment-statuses">{% for item in payment_statuses %}<div class="payment-chip"><span class="payment-indicator payment-{{ item.payment_status }}"></span><span>{{ item.payment_status|cut:"_"|title }}</span><strong>{{ item.total }}</strong></div>{% endfor %}</div>{% else %}<p class="subtle-empty">Payment status data is unavailable until booking records exist.</p>{% endif %}
+</section>
+{% endblock %}

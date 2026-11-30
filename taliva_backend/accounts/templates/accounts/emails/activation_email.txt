@@ -1,0 +1,9 @@
+Welcome to TALIVA.
+
+Activate your account by opening this link on your Android device:
+{{ activation_url }}
+
+This link expires in {{ activation_hours }} hours. If you did not create this
+account, you can ignore this message.
+
+Discover Tanzania. Travel Your Way.
